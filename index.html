@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>تطبيق شيعة - النسخة الشاملة</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+
+    <style>
+        :root {
+            --bg: #000000; --card: #121212; --text: #ffffff;
+            --main: #0095f6; --accent: #ed4956; --gray: #262626;
+        }
+
+        body {
+            background-color: var(--bg); color: var(--text);
+            font-family: sans-serif; margin: 0; padding: 0;
+            height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+            position: relative;
+        }
+
+        /* تأثير النيازك الساقطة */
+        .meteor {
+            position: absolute; color: #fff; font-size: 20px;
+            pointer-events: none; z-index: 5;
+            animation: fall 3s linear forwards;
+        }
+        @keyframes fall {
+            0% { transform: translateY(-10vh) translateX(0) rotate(45deg); opacity: 1; }
+            100% { transform: translateY(110vh) translateX(-50vw) rotate(45deg); opacity: 0; }
+        }
+
+        header { height: 50px; display: flex; justify-content: space-between; align-items: center; padding: 0 15px; border-bottom: 1px solid var(--gray); background: var(--bg); z-index: 100; }
+        .logo { font-size: 20px; font-weight: bold; color: var(--main); }
+        
+        .news-ticker { background: var(--main); color: white; font-size: 11px; padding: 4px; overflow: hidden; white-space: nowrap; z-index: 100; }
+        .news-ticker span { display: inline-block; animation: ticker 15s linear infinite; }
+        @keyframes ticker { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+
+        .app-container { flex: 1; overflow-y: auto; padding-bottom: 70px; display: flex; flex-direction: column; z-index: 10; }
+        .page { display: none; flex-direction: column; height: 100%; }
+        .page.active { display: flex; }
+
+        /* الدردشة */
+        .chat-area { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+        .bubble { max-width: 80%; padding: 10px; border-radius: 15px; font-size: 14px; position: relative; background: var(--gray); border-right: 4px solid transparent; }
+        .bubble.sent { align-self: flex-end; background: #1a1a1a; }
+        .bubble .header-msg { font-size: 10px; color: #aaa; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 10px; }
+        .dm-btn { background: none; border: 1px solid #555; color: white; font-size: 9px; padding: 2px 5px; border-radius: 5px; }
+
+        .input-bar { padding: 10px; display: flex; gap: 8px; border-top: 1px solid var(--gray); background: var(--bg); }
+        .input-bar input { flex: 1; background: var(--gray); border: none; border-radius: 20px; padding: 10px; color: white; outline: none; }
+        .input-bar button { background: none; border: none; color: var(--main); font-weight: bold; }
+
+        /* الألعاب */
+        .game-screen { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--bg); z-index: 2000; flex-direction: column; }
+        .xo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 20px; width: 300px; margin: auto; }
+        .cell { aspect-ratio: 1; background: var(--gray); border: 2px solid var(--main); display: flex; align-items: center; justify-content: center; font-size: 40px; border-radius: 10px; }
+        
+        #draw-canvas { background: white; flex: 1; touch-action: none; cursor: crosshair; }
+
+        .war-bar { width: 90%; height: 30px; background: #333; margin: 20px auto; border-radius: 15px; overflow: hidden; display: flex; }
+        .lane { height: 45px; border-bottom: 1px dashed #333; position: relative; }
+
+        nav { height: 60px; background: var(--bg); border-top: 1px solid var(--gray); display: flex; position: fixed; bottom: 0; width: 100%; z-index: 1000; }
+        .nav-item { flex: 1; border: none; background: none; color: #8e8e8e; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; }
+        .nav-item.active { color: white; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">SHIA LIVE 💎</div>
+        <div id="status" style="font-size: 10px; color: var(--main);">متصل</div>
+    </header>
+
+    <div class="news-ticker"><span id="news-text">أهلاً بكم في تطبيق شيعة.. استمتع بالنيازك والألعاب الجديدة!</span></div>
+
+    <div class="app-container">
+        <div id="p-home" class="page active">
+            <div class="chat-area" id="public-chat"></div>
+            <div class="input-bar">
+                <input type="text" id="public-msg" placeholder="اكتب للجميع..." autocomplete="off">
+                <button onclick="sendPublic()">نشر</button>
+            </div>
+        </div>
+
+        <div id="p-private" class="page">
+            <div style="padding: 10px; background: var(--gray); text-align: center; font-size: 12px;" id="dm-target-name">اختر مستخدماً للدردشة</div>
+            <div class="chat-area" id="private-chat"></div>
+            <div class="input-bar">
+                <input type="text" id="private-msg" placeholder="رسالة خاصة...">
+                <button onclick="sendPrivate()" style="color: var(--accent);">إرسال</button>
+            </div>
+        </div>
+
+        <div id="p-games" class="page">
+            <div style="padding: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <div onclick="openGame('xo')" style="background: var(--card); padding: 25px; text-align: center; border-radius: 15px; border: 1px solid var(--main);">❌ XO</div>
+                <div onclick="openGame('race')" style="background: var(--card); padding: 25px; text-align: center; border-radius: 15px; border: 1px solid #f1c40f;">🏇 السباق</div>
+                <div onclick="openGame('war')" style="background: var(--card); padding: 25px; text-align: center; border-radius: 15px; border: 1px solid var(--accent);">⚔️ حرب النقاط</div>
+                <div onclick="tab('p-draw')" style="background: var(--card); padding: 25px; text-align: center; border-radius: 15px; border: 1px solid #4ade80;">🎨 الرسم</div>
+            </div>
+        </div>
+
+        <div id="p-draw" class="page">
+            <canvas id="draw-canvas"></canvas>
+            <div class="input-bar" style="background: var(--gray); justify-content: space-around;">
+                <button onclick="clearCanvas()" style="color: var(--accent);">🗑️ مسح</button>
+                <button onclick="tab('p-games')">❌ خروج</button>
+            </div>
+        </div>
+
+        <div id="p-profile" class="page">
+            <div style="padding: 20px; text-align: center;">
+                <div id="my-avatar" style="width: 70px; height: 70px; background: var(--main); border-radius: 50%; margin: 0 auto 10px; line-height: 70px; font-size: 30px;">👤</div>
+                <h2 id="my-name-display">...</h2>
+                <input type="text" id="name-input" placeholder="اسمك..." style="width: 90%; padding: 10px; background: var(--gray); color: white; border: none; border-radius: 10px; margin-bottom: 10px;">
+                
+                <div style="display: flex; justify-content: center; gap: 10px; margin-bottom: 10px;">
+                    <input type="color" id="color-input" style="width: 40px; height: 40px; border: none; background: none;">
+                    <select id="badge-select" style="background: var(--gray); color: white; border: none; border-radius: 10px;">
+                        <option value="👤">عادي</option><option value="👑">ملك</option><option value="💎">ماسي</option><option value="🔥">أسطورة</option>
+                    </select>
+                </div>
+                
+                <button onclick="saveProfile()" style="width: 90%; padding: 10px; background: var(--main); border: none; color: white; border-radius: 10px; font-weight: bold;">حفظ الإعدادات</button>
+                
+                <hr style="margin: 20px 0; border: 0.5px solid #333;">
+                <textarea id="news-input" placeholder="تحديث شريط الأخبار..." style="width: 90%; background: var(--gray); color: white; border: none; border-radius: 10px; padding: 10px; height: 60px;"></textarea>
+                <button onclick="updateNews()" style="width: 90%; margin-top: 10px; padding: 10px; background: none; border: 1px solid var(--main); color: var(--main); border-radius: 10px;">تحديث الخبر</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-xo" class="game-screen">
+        <header><button onclick="closeGame()">✖️</button> <b>تحدي XO</b> <button onclick="resetXO()">🔄</button></header>
+        <div class="xo-grid">
+            <div class="cell" onclick="playXO(0)"></div><div class="cell" onclick="playXO(1)"></div><div class="cell" onclick="playXO(2)"></div>
+            <div class="cell" onclick="playXO(3)"></div><div class="cell" onclick="playXO(4)"></div><div class="cell" onclick="playXO(5)"></div>
+            <div class="cell" onclick="playXO(6)"></div><div class="cell" onclick="playXO(7)"></div><div class="cell" onclick="playXO(8)"></div>
+        </div>
+    </div>
+
+    <div id="game-race" class="game-screen">
+        <header><button onclick="closeGame()">✖️</button> <b>السباق السريع</b> <button onclick="db.ref('race').set(null)">🔄</button></header>
+        <div id="race-track" style="flex:1; padding:10px;"></div>
+        <button onclick="pushRace()" style="margin:20px; padding:20px; background:#f1c40f; border-radius:15px; font-weight:bold;">تقدم الآن! 🐎</button>
+    </div>
+
+    <div id="game-war" class="game-screen">
+        <header><button onclick="closeGame()">✖️</button> <b>حرب النقاط</b></header>
+        <div class="war-bar">
+            <div id="team-a" style="background:var(--main); width:50%; transition: 0.3s;"></div>
+            <div id="team-b" style="background:var(--accent); width:50%; transition: 0.3s;"></div>
+        </div>
+        <div style="display:flex; justify-content:space-around; padding:20px;">
+            <button onclick="pushWar('a')" style="padding:25px; background:var(--main); border-radius:15px;">فريقنا</button>
+            <button onclick="pushWar('b')" style="padding:25px; background:var(--accent); border-radius:15px;">فريقهم</button>
+        </div>
+    </div>
+
+    <nav>
+        <button class="nav-item active" onclick="tab('p-home')">🏠<span>الرئيسية</span></button>
+        <button class="nav-item" onclick="tab('p-private')">📩<span>الخاص</span></button>
+        <button class="nav-item" onclick="tab('p-games')">🎮<span>الألعاب</span></button>
+        <button class="nav-item" onclick="tab('p-profile')">👤<span>ملفي</span></button>
+    </nav>
+
+    <script>
+        const config = { databaseURL: "https://shia-3eaef-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(config);
+        const db = firebase.database();
+
+        let myId = localStorage.getItem('shia_uid') || 'U'+Math.floor(Math.random()*9999);
+        localStorage.setItem('shia_uid', myId);
+        let myName = localStorage.getItem('shia_un') || "مستخدم_"+myId;
+        let myColor = localStorage.getItem('shia_uc') || "#0095f6";
+        let myBadge = localStorage.getItem('shia_ub') || "👤";
+        let currentPrivPath = "";
+
+        // تأثير النيازك كل 3 ثواني
+        setInterval(() => {
+            const m = document.createElement('div');
+            m.className = 'meteor'; m.innerText = '☄️';
+            m.style.left = Math.random() * 100 + 'vw';
+            document.body.appendChild(m);
+            setTimeout(() => m.remove(), 3000);
+        }, 3000);
+
+        function tab(id) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            if(event) event.currentTarget.classList.add('active');
+            if(id === 'p-draw') initCanvas();
+        }
+
+        // البروفايل والأخبار
+        function saveProfile() {
+            myName = document.getElementById('name-input').value || myName;
+            myColor = document.getElementById('color-input').value;
+            myBadge = document.getElementById('badge-select').value;
+            localStorage.setItem('shia_un', myName);
+            localStorage.setItem('shia_uc', myColor);
+            localStorage.setItem('shia_ub', myBadge);
+            document.getElementById('my-name-display').innerText = myName;
+            document.getElementById('my-avatar').style.backgroundColor = myColor;
+            alert("تم الحفظ!");
+        }
+        function updateNews() {
+            const news = document.getElementById('news-input').value.trim();
+            if(news) db.ref('app_news').set(news).then(() => alert("تم التحديث"));
+        }
+        db.ref('app_news').on('value', s => { document.getElementById('news-text').innerText = s.val() || "مرحباً بكم"; });
+
+        // الدردشة العامة والخاصة
+        function sendPublic() {
+            const m = document.getElementById('public-msg').value.trim();
+            if(m) { db.ref('public_chat').push({ n: myName, m: m, uid: myId, c: myColor, b: myBadge }); document.getElementById('public-msg').value = ''; }
+        }
+        db.ref('public_chat').limitToLast(15).on('value', s => {
+            const box = document.getElementById('public-chat'); box.innerHTML = '';
+            s.forEach(snap => {
+                const d = snap.val(); const isMe = d.uid === myId;
+                box.innerHTML += `<div class="bubble ${isMe?'sent':''}" style="border-right-color:${d.c}">
+                    <div class="header-msg"><b style="color:${d.c}">${d.b} ${d.n}</b> ${!isMe?`<button class="dm-btn" onclick="startDM('${d.uid}','${d.n}')">📩 خاص</button>`:''}</div>
+                    ${d.m}
+                </div>`;
+            });
+            box.scrollTop = box.scrollHeight;
+        });
+
+        function startDM(tid, tname) {
+            currentPrivPath = [myId, tid].sort().join("_");
+            document.getElementById('dm-target-name').innerText = "خاص مع: " + tname;
+            tab('p-private'); listenPrivate();
+        }
+        function sendPrivate() {
+            const m = document.getElementById('private-msg').value.trim();
+            if(m && currentPrivPath) { db.ref('private_v3/'+currentPrivPath).push({ n: myName, m: m, uid: myId }); document.getElementById('private-msg').value = ''; }
+        }
+        function listenPrivate() {
+            db.ref('private_v3/'+currentPrivPath).limitToLast(15).on('value', s => {
+                const box = document.getElementById('private-chat'); box.innerHTML = '';
+                s.forEach(snap => { const d = snap.val(); box.innerHTML += `<div class="bubble ${d.uid===myId?'sent':''}"><b>${d.n}:</b><br>${d.m}</div>`; });
+                box.scrollTop = box.scrollHeight;
+            });
+        }
+
+        // الألعاب
+        function openGame(t) { document.getElementById('game-'+t).style.display = 'flex'; if(t==='race') db.ref('race/'+myId).set({n:myName, p:0}); }
+        function closeGame() { document.querySelectorAll('.game-screen').forEach(g => g.style.display='none'); }
+
+        // XO
+        function playXO(i) {
+            db.ref('game_xo').once('value', s => {
+                let g = s.val() || { b: {}, l: 'O' };
+                if(!g.b[i]) { let nxt = g.l === 'X' ? 'O' : 'X'; db.ref('game_xo/b/'+i).set(nxt); db.ref('game_xo/l').set(nxt); }
+            });
+        }
+        db.ref('game_xo/b').on('value', s => {
+            const b = s.val() || {};
+            document.querySelectorAll('.cell').forEach((c, i) => c.innerText = b[i] || '');
+        });
+        function resetXO() { db.ref('game_xo').set(null); }
+
+        // السباق والحرب
+        function pushRace() { db.ref('race/'+myId+'/p').once('value', s => db.ref('race/'+myId+'/p').set((s.val()||0)+5)); }
+        db.ref('race').on('value', s => {
+            const t = document.getElementById('race-track'); t.innerHTML = '';
+            s.forEach(p => { const v = p.val(); t.innerHTML += `<div class="lane"><div style="position:absolute; left:${v.p}%; transition:0.2s;">🐎 <small>${v.n}</small></div></div>`; });
+        });
+        function pushWar(team) { db.ref('war').once('value', s => {
+            let d = s.val() || {a:50, b:50}; team==='a'?(d.a++, d.b--):(d.b++, d.a--); db.ref('war').set(d);
+        }); }
+        db.ref('war').on('value', s => {
+            const d = s.val() || {a:50, b:50};
+            document.getElementById('team-a').style.width = d.a+'%'; document.getElementById('team-b').style.width = d.b+'%';
+        });
+
+        // الرسم المتزامن
+        let canvas, ctx, drawing = false;
+        function initCanvas() {
+            canvas = document.getElementById('draw-canvas'); ctx = canvas.getContext('2d');
+            canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight;
+            ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = '#000';
+            canvas.onmousedown = canvas.ontouchstart = (e) => { drawing = true; draw(e); };
+            canvas.onmousemove = canvas.ontouchmove = (e) => draw(e);
+            window.onmouseup = window.ontouchend = () => { drawing = false; ctx.beginPath(); };
+        }
+        function draw(e) {
+            if(!drawing) return; e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX || (e.touches && e.touches[0].clientX)) - rect.left;
+            const y = (e.clientY || (e.touches && e.touches[0].clientY)) - rect.top;
+            db.ref('shared_draw').push({ x, y, d: drawing });
+        }
+        db.ref('shared_draw').on('child_added', s => {
+            const p = s.val(); if(!p.d) ctx.beginPath(); else { ctx.lineTo(p.x, p.y); ctx.stroke(); }
+        });
+        function clearCanvas() { db.ref('shared_draw').set(null); }
+        db.ref('shared_draw').on('value', s => { if(!s.exists() && ctx) ctx.clearRect(0,0,canvas.width,canvas.height); });
+
+        document.getElementById('my-name-display').innerText = myName;
+        document.getElementById('name-input').value = myName;
+    </script>
+</body>
+</html>
